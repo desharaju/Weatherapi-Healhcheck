@@ -1,0 +1,63 @@
+name: Weather API SLA Monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # Every 5 minutes
+  workflow_dispatch:
+
+jobs:
+  monitor-weather-api:
+    runs-on: ubuntu-latest
+
+    env:
+      WEATHER_URL: "https://api.open-meteo.com/v1/forecast?latitude=38.91&longitude=-77.04&current_weather=true"
+      SLA_THRESHOLD_MS: 2000   # 2 seconds SLA
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ping Weather API
+        id: weather_check
+        run: |
+          echo "Pinging Weather API..."
+
+          # portable millisecond timestamps (works in Ubuntu, macOS, etc.)
+          START=$(($(date +%s%N)/1000000))
+
+          # fetch with timeout and fail on HTTP errors
+          HTTP_STATUS=$(curl -sS --fail --max-time 10 -o response.json -w "%{http_code}" "$WEATHER_URL" || echo "000")
+
+          END=$(($(date +%s%N)/1000000))
+          RESPONSE_TIME=$((END-START))
+
+          echo "HTTP Status: $HTTP_STATUS"
+          echo "Response Time: ${RESPONSE_TIME} ms"
+
+          echo "response_time=${RESPONSE_TIME}" >> $GITHUB_OUTPUT
+          echo "http_status=${HTTP_STATUS}" >> $GITHUB_OUTPUT
+
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "Weather API is DOWN"
+            exit 1
+          fi
+
+          if [ "$RESPONSE_TIME" -gt "$SLA_THRESHOLD_MS" ]; then
+            echo "SLA BREACH: Response time exceeded threshold"
+            exit 1
+          fi
+
+          echo "Weather API is healthy"
+
+      - name: Print Weather Data (Optional)
+        if: ${{ success() }}
+        run: |
+          # only print when the call succeeded, useful for debugging
+          cat response.json
+
+      - name: Log SLA Result
+        if: always()
+        run: |
+          echo "Workflow Status: ${{ job.status }}"
+          echo "HTTP Status: ${{ steps.weather_check.outputs.http_status }}"
+          echo "Latency: ${{ steps.weather_check.outputs.response_time }} ms"
