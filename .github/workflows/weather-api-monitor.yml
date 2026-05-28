@@ -2,7 +2,7 @@ name: Weather API SLA Monitor
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # Every 5 minutes
+    - cron: "*/50 * * * *"   # Every 50 minutes
   workflow_dispatch:
 
 jobs:
